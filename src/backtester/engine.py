@@ -45,12 +45,12 @@ class BacktestResult:
         }
 
 
-def _normalize(signal: pd.Series, method: str) -> pd.Series:
+def _normalize(signal: pd.Series, method: str, window: int = 60) -> pd.Series:
     """Map a raw signal to target positions.
 
-    ``sign`` and ``raw`` and ``clip`` are lookahead-free. ``zscore`` uses
-    full-sample statistics and is provided only for quick scaling -- prefer a
-    rolling normalisation for strict out-of-sample work.
+    ``raw``, ``sign``, ``clip`` and ``rolling_zscore`` are lookahead-free.
+    ``zscore`` uses full-sample statistics and is provided only for quick
+    scaling -- prefer ``rolling_zscore`` for strict out-of-sample work.
     """
     if method == "raw":
         return signal
@@ -63,12 +63,21 @@ def _normalize(signal: pd.Series, method: str) -> pd.Series:
         if sd == 0:
             return signal * 0.0
         return (signal - signal.mean()) / sd
+    if method == "rolling_zscore":
+        roll_mean = signal.rolling(window).mean()
+        roll_std = signal.rolling(window).std(ddof=0)
+        z = (signal - roll_mean) / roll_std
+        return z.replace([np.inf, -np.inf], np.nan)
     raise ValueError(f"unknown position method: {method!r}")
 
 
 def run_backtest(signal, returns, cost_bps: float = 0.0,
                  position: str = "sign",
-                 periods_per_year: int = metrics.TRADING_DAYS) -> BacktestResult:
+                 periods_per_year: int = metrics.TRADING_DAYS,
+                 zscore_window: int = 60,
+                 vol_target: float | None = None,
+                 vol_window: int = 20,
+                 max_leverage: float = 5.0) -> BacktestResult:
     """Backtest a single-asset signal against per-period returns.
 
     Parameters
@@ -80,10 +89,23 @@ def run_backtest(signal, returns, cost_bps: float = 0.0,
         Cost in basis points charged on the absolute change in held position.
     position:
         Position sizing rule -- see :func:`_normalize`.
+    zscore_window:
+        Window for the ``rolling_zscore`` position rule.
+    vol_target:
+        If set, scale positions to target this *annualised* volatility, using a
+        trailing volatility estimate (lagged one period, so lookahead-free).
+        Leverage is capped at ``max_leverage``.
     """
     sig = metrics._as_series(signal).reset_index(drop=True)
     rets = metrics._as_series(returns).reset_index(drop=True)
-    positions = _normalize(sig, position).fillna(0.0)
+    positions = _normalize(sig, position, zscore_window).fillna(0.0)
+
+    if vol_target is not None:
+        per_period_target = vol_target / np.sqrt(periods_per_year)
+        vol_est = rets.rolling(vol_window).std().shift(1)  # info up to t-1 only
+        scale = (per_period_target / vol_est).replace([np.inf, -np.inf], np.nan)
+        scale = scale.clip(upper=max_leverage).fillna(0.0)
+        positions = positions * scale
 
     held = positions.shift(1).fillna(0.0)          # lookahead-free
     gross = held * rets

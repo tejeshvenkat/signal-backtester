@@ -1,6 +1,7 @@
 """A leakage-free backtesting and signal-evaluation framework for quant research."""
 from .cv import PurgedKFoldCV, WalkForwardCV
 from .engine import BacktestResult, run_backtest, run_cross_sectional_backtest
+from .marketdata import fetch_yahoo, load_csv, save_csv, to_returns
 from .metrics import (
     cagr,
     forward_ic,
@@ -27,6 +28,10 @@ __all__ = [
     "run_backtest",
     "run_cross_sectional_backtest",
     "BacktestResult",
+    "fetch_yahoo",
+    "load_csv",
+    "save_csv",
+    "to_returns",
     "sharpe_ratio",
     "volatility",
     "information_coefficient",

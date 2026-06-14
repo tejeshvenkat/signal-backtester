@@ -2,6 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from backtester import metrics
 from backtester.data import make_cross_section
 from backtester.engine import run_backtest, run_cross_sectional_backtest
 
@@ -52,6 +53,28 @@ def test_equity_curve_consistent():
     res = run_backtest(signal, returns)
     expected_final = float((1.0 + res.returns).prod())
     assert res.equity_curve.iloc[-1] == pytest.approx(expected_final)
+
+
+def test_rolling_zscore_has_no_lookahead():
+    rng = np.random.default_rng(0)
+    signal = pd.Series(rng.standard_normal(100))
+    returns = pd.Series(rng.standard_normal(100) * 0.01)
+    res1 = run_backtest(signal, returns, position="rolling_zscore", zscore_window=20)
+    bumped = signal.copy()
+    bumped.iloc[80] += 100.0  # perturb a future signal value
+    res2 = run_backtest(bumped, returns, position="rolling_zscore", zscore_window=20)
+    # positions strictly before the perturbation are unchanged
+    assert np.allclose(res1.positions.iloc[:80], res2.positions.iloc[:80])
+
+
+def test_vol_target_controls_realized_risk():
+    rng = np.random.default_rng(0)
+    signal = pd.Series(rng.standard_normal(3000))
+    returns = pd.Series(rng.standard_normal(3000) * 0.01)
+    res = run_backtest(signal, returns, position="sign",
+                       vol_target=0.10, vol_window=20)
+    realized = metrics.volatility(res.returns)  # annualised
+    assert 0.05 < realized < 0.20  # in the neighbourhood of the 10% target
 
 
 def test_cross_sectional_runs_and_is_finite():
