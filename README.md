@@ -1,93 +1,100 @@
 # signal-backtester
 
-A small, dependency-light **backtesting and signal-evaluation framework** built
-around one principle that separates research from wishful thinking: *don't fool
-yourself*. Every component is designed to stop the two ways a backtest lies —
-**lookahead bias** and **multiple testing** — and there is a test that proves
-each guarantee.
+![python](https://img.shields.io/badge/python-3.10%2B-blue)
+![tests](https://img.shields.io/badge/tests-40%20passing-brightgreen)
+![deps](https://img.shields.io/badge/deps-numpy%20%2B%20pandas-orange)
+![scipy-free](https://img.shields.io/badge/SciPy-not%20required-success)
 
-## Why it exists
+**A leakage-free backtesting and signal-evaluation framework for quantitative research.**
 
-A backtest that looks great in-sample is worthless if it leaked future
-information or was cherry-picked from hundreds of tries. This library makes the
-honest path the default:
+A backtest lies in exactly two ways — it peeks at the future (*lookahead bias*),
+or it is the lucky winner of hundreds of silent attempts (*multiple testing*).
+This library is built to make both impossible by default, and every guarantee is
+backed by a test that would fail if the guarantee broke.
 
-- **Leakage-free cross-validation** — walk-forward and purged k-fold with
-  embargo, so a training label can never overlap the test window.
-- **A lookahead-free engine** — positions are lagged one period before they
-  touch returns, with transaction costs charged on realised turnover. Optional
-  **rolling-z-score** sizing and **volatility targeting** (both trailing-only).
-- **Statistical significance under selection bias** — Probabilistic and
-  Deflated Sharpe Ratios, so "best of 200 tries" is judged against the bar that
-  pure luck would clear.
-- **Real market data, zero extra deps** — a stdlib Yahoo Finance adapter plus
-  CSV loaders; cached prices under `data/` keep results reproducible offline.
+---
 
-## Install / run
+## Highlights
+
+- **Leakage-free cross-validation** — walk-forward and López de Prado **purged
+  k-fold with embargo**; a training label can never overlap the test window.
+- **Lookahead-free engine** — positions are lagged one period before they meet
+  returns (`r_t = position_{t-1} · ret_t`), with costs on realised turnover,
+  optional **rolling-z-score** sizing and **volatility targeting** (trailing-only).
+- **Significance under selection bias** — Probabilistic & **Deflated Sharpe
+  Ratio**, so "best of 200 tries" is judged against the bar pure luck would clear.
+- **Real data, zero extra deps** — a stdlib Yahoo Finance adapter (no `yfinance`,
+  no SciPy) plus CSV loaders; the normal CDF/PPF are implemented from scratch.
+
+## Quickstart
 
 ```bash
-python -m pip install -e ".[dev]"   # optional; tests also run without install
-pytest                              # run the full suite
-python examples/demo.py            # see it tell signal from noise
+python -m pip install -e ".[dev]"   # optional; tests run without install
+pytest                              # 40 tests
+python examples/demo.py            # tells a real signal from noise
 python examples/real_data_demo.py  # momentum on real SPY + a 10-name basket
 ```
 
-### On real data
+```python
+from backtester import run_backtest, WalkForwardCV, deflated_sharpe_ratio
 
-`real_data_demo.py` runs simple, honest rules on cached real prices. A
-representative run (after costs):
-
-```
-=== SPY time-series momentum (12-month, daily, after 1bp costs) ===
-  momentum (sign)              Sharpe=+0.23  CAGR= +2.4%  maxDD=-51.7%  DSR=0.81
-  momentum (10% vol target)    Sharpe=+0.53  CAGR= +5.5%  maxDD=-28.7%  DSR=0.98
-  buy & hold SPY               Sharpe=+0.87  CAGR=+14.4%  maxDD=-33.7%  DSR=1.00
+res = run_backtest(signal, returns, cost_bps=1.0, vol_target=0.10)
+print(res.summary())                 # Sharpe, CAGR, max drawdown, turnover, ...
 ```
 
-Two honest lessons fall straight out: volatility targeting roughly doubles the
-momentum rule's Sharpe and halves its drawdown, and plain buy-and-hold still
-beats the timing rule. A framework that tells you that is doing its job.
+## Results
 
-`demo.py` prints something like:
+**Synthetic (known ground truth):** the framework keeps the signal, rejects the noise.
+
+| | Predictable signal | Pure noise |
+|---|---|---|
+| Out-of-sample rank IC | **+0.29** | +0.00 |
+| Deflated Sharpe (N=100) | **1.00** (real) | **0.00** (rejected) |
+
+**Real SPY (15y daily, after costs)** — `examples/real_data_demo.py`:
 
 ```
-=== Predictable signal ===
-  out-of-sample rank IC : +0.27
-  net Sharpe            : +4.x
-  ...
-=== Pure noise ===
-  out-of-sample rank IC : +0.00
-  net Sharpe            : ~0
+momentum (sign)            Sharpe +0.23   maxDD -52%
+momentum (10% vol target)  Sharpe +0.53   maxDD -29%
+buy & hold SPY             Sharpe +0.87   maxDD -34%
 ```
 
-## Layout
+Two honest lessons fall straight out: vol targeting roughly doubles the Sharpe
+and halves the drawdown, and buy-and-hold still beats the timing rule. A
+framework that tells you that is doing its job.
 
-| Module | What it does |
+## Architecture
+
+| Module | Responsibility |
 |---|---|
 | `cv.py` | `WalkForwardCV`, `PurgedKFoldCV` (purge + embargo) |
 | `engine.py` | vectorised, lookahead-free backtest (single-asset & cross-sectional) |
 | `metrics.py` | Sharpe, forward/rank IC, max drawdown, CAGR, turnover, hit rate |
-| `stats.py` | Probabilistic & Deflated Sharpe Ratio; self-contained normal CDF/PPF (no SciPy) |
-| `marketdata.py` | Yahoo Finance fetch (stdlib only), CSV load/save, prices → returns |
+| `stats.py` | Probabilistic & Deflated Sharpe; normal CDF/PPF from scratch (no SciPy) |
+| `marketdata.py` | Yahoo Finance fetch (stdlib), CSV load/save, prices → returns |
 | `data.py` | synthetic series with a *known* ground truth |
 
-## Conventions
-
-- `returns[t]` is the return of period `t`; `signal[t]` is known at the **end**
-  of period `t` and can only be acted on from `t + 1`.
-- The engine enforces this as `strategy_return[t] = position[t-1] * returns[t]`.
+**Conventions:** `returns[t]` is the return of period `t`; `signal[t]` is known
+at the *end* of `t` and can only be acted on from `t+1`.
 
 ## What the tests prove
 
-- `test_cv.py` — purged k-fold produces **no** train/test label-span overlap
-  (the leakage-free property), plus full coverage and embargo enforcement.
-- `test_engine.py` — a signal at `t` earns the return at `t+1`, never `t`;
-  costs strictly reduce returns.
-- `test_stats.py` — normal CDF/PPF match known values; the Deflated Sharpe
-  Ratio falls as the number of trials rises.
-- `test_integration.py` — a real signal keeps a positive out-of-sample IC and a
-  Sharpe above 1 after costs; pure noise shows no edge, and the "best of 200
-  mined noise strategies" is correctly judged insignificant.
+- **No CV leakage** — purged k-fold yields zero train/test label-span overlap,
+  full coverage, and correct embargo (`test_cv.py`).
+- **No lookahead** — a signal at `t` earns the return at `t+1`, never `t`; costs
+  strictly reduce returns; rolling z-score uses no future data (`test_engine.py`).
+- **Honest statistics** — normal CDF/PPF match known values; the Deflated Sharpe
+  falls as trials rise (`test_stats.py`).
+- **End-to-end** — a real signal keeps a positive OOS IC and Sharpe > 1 after
+  costs; the "best of 200 mined noise strategies" is judged insignificant
+  (`test_integration.py`).
+
+## Part of a four-project quant-research suite
+
+1. **signal-backtester** — this repo: the rigorous evaluation core.
+2. **ml-alpha-pipeline** — ML signal research, built on this backtester.
+3. **numerics-from-scratch** — linear algebra / optimisation / ODE-SDE by hand.
+4. **microstructure-alpha** — order-flow-imbalance prediction, evaluated here.
 
 ## References
 
