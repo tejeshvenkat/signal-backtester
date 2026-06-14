@@ -91,10 +91,10 @@ at the *end* of `t` and can only be acted on from `t+1`.
 
 ## Part of a four-project quant-research suite
 
-1. **signal-backtester** — this repo: the rigorous evaluation core.
-2. **ml-alpha-pipeline** — ML signal research, built on this backtester.
-3. **numerics-from-scratch** — linear algebra / optimisation / ODE-SDE by hand.
-4. **microstructure-alpha** — order-flow-imbalance prediction, evaluated here.
+1. [signal-backtester](https://github.com/tejeshvenkat/signal-backtester) — this repo: the rigorous evaluation core.
+2. [ml-alpha-pipeline](https://github.com/tejeshvenkat/ml-alpha-pipeline) — ML signal research, built on this backtester.
+3. [numerics-from-scratch](https://github.com/tejeshvenkat/numerics-from-scratch) — linear algebra / optimisation / ODE-SDE by hand.
+4. [microstructure-alpha](https://github.com/tejeshvenkat/microstructure-alpha) — order-flow-imbalance prediction, evaluated here.
 
 ## References
 
